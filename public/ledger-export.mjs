@@ -136,5 +136,3 @@ export function printFleet(rows,units,period) {
   const name = units.length===1 ? displayPlate(units[0]).replaceAll(' ','-') : 'Semua-Mobil';
   printHtml(fleetPrintHtml(rows,units,period),'JBT-Armada-'+name);
 }
-
-export {script as loadExportScript};
