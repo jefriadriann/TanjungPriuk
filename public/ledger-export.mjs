@@ -21,7 +21,8 @@ const fleetColumns = [
   {...ledgerColumns[7],dashWhenEmpty:true}, ledgerColumns[8], {width:14,number:true,dashWhenEmpty:true},
 ];
 const formatDate = value => String(value ?? '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3-$2-$1');
-const sortedFleetRows = (rows,plate) => rows.filter(t=>t.plate===plate).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||a.id.localeCompare(b.id));
+const sortedFleetRows = (rows,plate) => rows.filter(t=>t.plate===plate)
+  .sort((a,b)=>Number(!a.date)-Number(!b.date)||(a.date||'').localeCompare(b.date||'')||a.id.localeCompare(b.id));
 
 function fleetReportSections(rows,units,period) {
   return units.map(plate => {
