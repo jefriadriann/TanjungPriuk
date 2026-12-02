@@ -36,3 +36,14 @@ test('single-vehicle reports put the plate beside the title and separate descrip
  const all=ritPrintHtml({packages:[p],state,scope:ritReportScope()});
  assert.match(all,/<td class="">2026-11-01<br>B 9794 TM<\/td>/);
 });
+
+test('reports show the priced order and funding shortfall even when the target is met',()=>{
+ const p=mk('priced',{actuals:[{description:'Sinergi',rit:5,ritRate:220000,date:'2026-11-01'}]});
+ const report={packages:[p],state:{packages:[p]},scope:'Test'};
+ const data=ritExportData(report);
+ assert.equal(data.body[0][4],'5 / 5');
+ assert.equal(data.body[0][1],'Uang Jalan 5 Rit');
+ assert.match(data.body[0][2],/2026-11-01 · Sinergi · 5 rit · Rp 220.000\/rit/);
+ assert.deepEqual(data.summary.slice(-2),[['Sisa rit','0 rit'],['Kekurangan dana','Rp 100.000']]);
+ assert.match(ritPrintHtml(report),/Rp 100.000/);
+});

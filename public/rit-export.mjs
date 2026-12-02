@@ -1,5 +1,5 @@
 import {displayPlate,monthLabel,today} from './domain.mjs';
-import {TRAVEL_CASH_PER_RIT,packageSummary,controlTotals,completedOrderSummary} from './rit-control-model.mjs';
+import {packageSummary,controlTotals,completedOrderSummary} from './rit-control-model.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v).toLocaleString('id-ID'),money=v=>'Rp '+num(v);
 const logoPath='/brand/logo-mark.png';
@@ -12,6 +12,12 @@ export const ritReportScope = ({plate='all',period='all',status='active'}={}) =>
  status==='all'?'Semua status':status==='closed'?'Selesai':'Aktif',
 ].filter(Boolean).join(' · ');
 
+export function ritOrderNotes(p){
+ return [
+  ...(p.actuals||[]).map(x=>`${x.date} · ${x.description} · ${num(x.rit)} rit${x.ritRate===undefined?'':' · '+money(x.ritRate)+'/rit'}`),
+  ...p.proofs.filter(x=>x.status==='verified').map(x=>`${x.date} · ${x.reference} · 1 rit (terverifikasi)`),
+ ];
+}
 export function ritExportData({packages,state,scope,plate='all'}){
  const allVehicles=plate==='all';
  const totals=controlTotals(packages,state);
@@ -23,14 +29,10 @@ export function ritExportData({packages,state,scope,plate='all'}){
   summary:[['Uang jalan diterima',money(totals.funded)],['Rit selesai',num(totals.verified)+' rit'],[totals.netRit<0?'Rit lebih':'Sisa rit',Math.abs(totals.netRit).toLocaleString('id-ID',{maximumFractionDigits:6})+' rit'],[totals.netFunds<0?'Kekurangan dana':'Sisa dana',money(Math.abs(totals.netFunds))]],
   body:packages.map(p=>{
    const m=packageSummary(p,state);
-   const notes=[
-    ...(p.actuals||[]).map(x=>`${x.date} · ${x.description} · ${num(x.rit)} rit`),
-    ...p.proofs.filter(x=>x.status==='verified').map(x=>`${x.date} · ${x.reference} · 1 rit (terverifikasi)`),
-   ];
    return [
     allVehicles?p.date+'\n'+displayPlate(p.plate):p.date,
     p.name,
-    notes.join('\n'),
+    ritOrderNotes(p).join('\n'),
     money(m.funded),
     `${num(m.verified)}${p.target===null?'':' / '+num(p.target)}`,
     m.excess?'Rit lebih '+num(m.excess):m.remaining===null?'—':num(m.remaining),
@@ -48,7 +50,7 @@ export function ritPrintHtml(report){
  <div class="rc-print-summary print-keep-together">${d.summary.map(([label,value])=>`<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('')}</div>
  <table><colgroup>${d.widths.map(width=>`<col style="width:${width}%">`).join('')}</colgroup><thead><tr>${d.headers.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td colspan="${d.headers.length}">Tidak ada catatan sesuai filter.</td></tr>`}</tbody></table>
  <section class="rc-print-orders print-keep-together"><h2>Rekap rit selesai per uraian order</h2><table><thead><tr><th>Uraian order</th><th>Rit selesai</th></tr></thead><tbody>${d.orders.map(x=>`<tr><td>${esc(x.description)}</td><td class="number">${num(x.rit)} rit</td></tr>`).join('')||'<tr><td colspan="2">Belum ada rit selesai sesuai filter.</td></tr>'}</tbody></table></section>
- <p>Periode mengikuti tanggal uang jalan. Rekap atas memakai seluruh dana dan tarif tetap ${money(TRAVEL_CASH_PER_RIT)} per rit.</p>`;
+ <p>Periode mengikuti tanggal uang jalan. Sisa dana dihitung dari uang jalan dikurangi biaya rit selesai.</p>`;
 }
 export async function printRit(report){
  document.querySelector('.ledger-print-report')?.remove();const el=document.createElement('section');el.className='ledger-print-report rit-print-report';el.innerHTML=ritPrintHtml(report);document.body.append(el);

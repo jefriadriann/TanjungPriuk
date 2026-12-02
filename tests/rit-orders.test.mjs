@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {emptyControl,applyControlCommand,packageSummary,completedOrderSummary} from '../public/rit-control-model.mjs';
+import {emptyControl,applyControlCommand,packageSummary,controlTotals,completedOrderSummary} from '../public/rit-control-model.mjs';
 const actor='owner@example.com',at='2026-11-06T09:00:00Z';let seq=0;
 const cash={id:'fund-a',plate:'B 9322 UOM',date:'2026-10-01',period:'Oktober 2026',description:'Uang jalan 5 rit',type:'Pengeluaran',category:'Uang jalan',customer:'',rit:5,income:0,expense:1000000};
 const rows=[cash,{...cash,id:'fund-b',plate:'B 9794 TM'}];
@@ -12,3 +12,34 @@ test('deleting an edited order archives its previous versions and recalculates c
 test('settled controls remain immutable for order edits and deletions',()=>{let s=seeded();const p=s.packages[0],entryId=p.actuals[0].id;s=apply(s,{type:'close',packageId:p.id,note:'Reviewed remaining funds'});assert.throws(()=>apply(s,{type:'edit-rit',packageId:p.id,entryId,date:'2026-10-02',description:'Change',rit:1}),/dikunci/);assert.throws(()=>apply(s,{type:'void-rit',packageId:p.id,entryId,note:'Remove'}),/dikunci/);});
 
 test('order recap sums quantities across controls and normalizes case and whitespace',()=>{const s=seeded();s.packages[1].actuals[0].description='  order   SINERGI ';const rows=completedOrderSummary(s.packages);assert.deepEqual(rows,[{description:'Order Sinergi',rit:3},{description:'Order Pasific',rit:1}]);assert.equal(completedOrderSummary([s.packages[0]])[0].rit,2);assert.deepEqual(completedOrderSummary([]),[]);});
+
+test('order prices affect funding independently from the five-trip target',()=>{
+ let s=apply(emptyControl(),{type:'sync-funding'});
+ const command={type:'record-rit',packageId:s.packages[0].id,date:'2026-10-02'};
+ s=apply(s,{...command,orderType:'Sinergi',ritRate:1,rit:5});
+ const p=s.packages[0],m=packageSummary(p,s);
+ assert.equal(p.actuals[0].ritRate,220000);
+ assert.equal(m.verified,5);
+ assert.equal(m.remaining,0);
+ assert.equal(m.shortfall,100000);
+ const totals=controlTotals([p],s);
+ assert.equal(totals.netRit,0);
+ assert.equal(totals.netFunds,-100000);
+});
+
+test('mixed preset and custom rates survive editing and support a surplus at five trips',()=>{
+ let s=apply(emptyControl(),{type:'sync-funding'});
+ const command={type:'record-rit',packageId:s.packages[0].id,date:'2026-10-02'};
+ s=apply(s,{...command,orderType:'KCN',rit:3});
+ assert.throws(()=>apply(s,{...command,orderType:'custom',description:'Order khusus',rit:2,ritRate:0}),/tarif/);
+ s=apply(s,{...command,orderType:'custom',description:' Order khusus ',rit:2,ritRate:190000});
+ let p=s.packages[0];
+ assert.equal(p.actuals[1].description,'Order khusus');
+ assert.equal(packageSummary(p,s).balance,80000);
+ assert.equal(controlTotals([p],s).netFunds,80000);
+ s=apply(s,{...command,type:'edit-rit',entryId:p.actuals[1].id,orderType:'CCIS-M',rit:2});
+ p=s.packages[0];
+ assert.equal(p.actuals[1].history[0].ritRate,190000);
+ assert.equal(packageSummary(p,s).balance,40000);
+ assert.equal(controlTotals([p],s).netRit,0);
+});
