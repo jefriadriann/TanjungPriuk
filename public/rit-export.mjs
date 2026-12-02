@@ -45,9 +45,9 @@ export function ritPrintHtml(report){
  const d=ritExportData(report);
  const body=d.body.map(row=>`<tr>${row.map((value,index)=>`<td class="${index>=3?'number':''}">${esc(value).replaceAll('\n','<br>')}</td>`).join('')}</tr>`).join('');
  return `<header class="rc-print-header"><img src="${logoPath}" alt="Logo PT Jaya Bintang Terang"><div><strong>PT JAYA BINTANG TERANG</strong><h1>${esc(d.title)}</h1><p>${esc(d.scope)}</p><p>${d.body.length} catatan sesuai filter · Dicetak ${today()}</p></div></header>
- <div class="rc-print-summary">${d.summary.map(([label,value])=>`<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('')}</div>
+ <div class="rc-print-summary print-keep-together">${d.summary.map(([label,value])=>`<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('')}</div>
  <table><colgroup>${d.widths.map(width=>`<col style="width:${width}%">`).join('')}</colgroup><thead><tr>${d.headers.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td colspan="${d.headers.length}">Tidak ada catatan sesuai filter.</td></tr>`}</tbody></table>
- <section class="rc-print-orders"><h2>Rekap rit selesai per uraian order</h2><table><thead><tr><th>Uraian order</th><th>Rit selesai</th></tr></thead><tbody>${d.orders.map(x=>`<tr><td>${esc(x.description)}</td><td class="number">${num(x.rit)} rit</td></tr>`).join('')||'<tr><td colspan="2">Belum ada rit selesai sesuai filter.</td></tr>'}</tbody></table></section>
+ <section class="rc-print-orders print-keep-together"><h2>Rekap rit selesai per uraian order</h2><table><thead><tr><th>Uraian order</th><th>Rit selesai</th></tr></thead><tbody>${d.orders.map(x=>`<tr><td>${esc(x.description)}</td><td class="number">${num(x.rit)} rit</td></tr>`).join('')||'<tr><td colspan="2">Belum ada rit selesai sesuai filter.</td></tr>'}</tbody></table></section>
  <p>Periode mengikuti tanggal uang jalan. Rekap atas memakai seluruh dana dan tarif tetap ${money(TRAVEL_CASH_PER_RIT)} per rit.</p>`;
 }
 export async function printRit(report){

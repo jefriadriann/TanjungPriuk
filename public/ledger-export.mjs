@@ -85,18 +85,31 @@ async function pdfReports(sections,reportTitle) {
     doc.text(scopeLines,14,30);
     const start = 34+scopeLines.length*4;
     doc.text(printDateLine(section),14,start);
-    doc.autoTable({
-      startY:start+4,head:[data.headers],body:table.body,
-      foot:[
-        [{content:'TOTAL',colSpan:table.leadingColumns},table.income,table.expense,table.rit],
-        [{content:'SELISIH',colSpan:table.leadingColumns},{content:table.difference,colSpan:3}],
-      ],
-      showFoot:'lastPage',margin:{top:14,bottom:16,left:14,right:14},
+    const tableOptions = {
+      margin:{top:14,bottom:16,left:14,right:14},
       styles:{fontSize:7,cellPadding:2,overflow:'linebreak',textColor:[33,56,84]},
-      headStyles:{fillColor:[23,54,93]},footStyles:{fillColor:[234,240,247],textColor:[23,54,93]},
       columnStyles:Object.fromEntries(table.columns.map((column,index)=>[
         index,{cellWidth:column.width,...(column.money||column.number?{halign:'right'}:{})},
       ])),
+    };
+    doc.autoTable({
+      ...tableOptions,
+      startY:start+4,head:[data.headers],body:table.body,
+      headStyles:{fillColor:[23,54,93]},
+    });
+    // Lay out both totals as one block so a page boundary cannot split them.
+    doc.autoTable({
+      ...tableOptions,
+      columns:data.headers,
+      startY:doc.lastAutoTable.finalY,
+      showHead:'never',
+      pageBreak:'avoid',
+      body:[
+        [{content:'TOTAL',colSpan:table.leadingColumns},table.income,table.expense,table.rit],
+        [{content:'SELISIH',colSpan:table.leadingColumns},{content:table.difference,colSpan:3,styles:{halign:'left'}}],
+      ],
+      theme:'plain',
+      bodyStyles:{fillColor:[234,240,247],textColor:[23,54,93],fontStyle:'bold'},
     });
   }
   const pages = doc.getNumberOfPages();
