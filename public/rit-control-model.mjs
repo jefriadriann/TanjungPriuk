@@ -7,28 +7,55 @@ const validPlan=(target,rate)=>integer(target,100)&&target>0&&integer(rate,1e9)&
 const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 export function evidenceUrl(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&u.href.length<=1500;}catch{return false;}}
 export function sourceSignature(t){return JSON.stringify([t.id,t.plate,t.type,t.date,t.period,t.description,clientKey(t.customer),t.rit,t.income,t.expense,t.category]);}
+export const TRAVEL_CASH_PER_RIT=200000;
+export const RIT_ORDER_RATES=Object.freeze({
+ KCN:180000,Pasific:210000,'CCIS-M':210000,BSA:220000,
+ 'CCIS-C':220000,Sinergi:220000,'OB Zona':220000,Dwipa:220000,
+});
+const validRitRate=value=>integer(value,1e9)&&value>0;
+
+function orderFields(command,entry){
+ const {orderType,ritRate,description}=command;
+ if(orderType===undefined&&ritRate===undefined){
+  return {description,...(entry?.ritRate===undefined?{}:{ritRate:entry.ritRate,orderType:entry.orderType})};
+ }
+ if(Object.hasOwn(RIT_ORDER_RATES,orderType)){
+  return {description:orderType,orderType,ritRate:RIT_ORDER_RATES[orderType]};
+ }
+ if(orderType==='custom'&&validRitRate(ritRate)&&text(description,500)){
+  return {description:description.trim(),orderType,ritRate};
+ }
+ fail('Pilih uraian order dan isi tarif per rit yang valid.');
+}
 export function packageSummary(p,state){
- const verified=p.proofs.filter(x=>x.status==='verified').length+(p.actuals||[]).reduce((n,x)=>n+x.rit,0),pending=p.proofs.filter(x=>x.status==='pending').length;
+ const orders=p.actuals||[],proofRit=p.proofs.filter(x=>x.status==='verified').length;
+ const verified=proofRit+orders.reduce((n,x)=>n+x.rit,0),pending=p.proofs.filter(x=>x.status==='pending').length;
  const cash=p.payments.reduce((n,x)=>n+x.amount,0),previous=state.packages.find(x=>x.id===p.carryFrom),carry=previous?.closed?.balance||0;
  const funded=cash+carry,planned=p.target!==null;
- const accounted=planned?verified*p.rate:null;
- const balance=planned?Math.max(0,funded-accounted):null,shortfall=planned?Math.max(0,accounted-funded):null;
+ const legacyRate=p.rate??TRAVEL_CASH_PER_RIT;
+ const priced=planned||orders.some(x=>x.ritRate!==undefined);
+ const accounted=priced?orders.reduce((n,x)=>n+x.rit*(x.ritRate??legacyRate),proofRit*legacyRate):null;
+ const balance=priced?Math.max(0,funded-accounted):null,shortfall=priced?Math.max(0,accounted-funded):null;
  const reported=p.reportedRit??null,claimGap=reported===null?0:Math.max(0,reported-verified);
  const stage=p.closed?'closed':!planned?'execution':funded<p.target*p.rate?'funding':verified>=p.target?'settlement':pending?'verification':'execution';
  return {reported,claimGap,verified,pending,cash,carry,funded,accounted,balance,shortfall,stage,topup:planned?Math.max(0,p.target*p.rate-funded):null,excess:planned?Math.max(0,verified-p.target):null,remaining:planned?Math.max(0,p.target-verified):null};
 }
-export const TRAVEL_CASH_PER_RIT=200000;
 export function controlTotals(packages,state){
  const included=new Set(packages.map(p=>p.id));
- const {funded,verified}=packages.reduce((total,p)=>{
+ const {funded,verified,accounted}=packages.reduce((total,p)=>{
   const m=packageSummary(p,state);
   // Count carried cash once when both controls are included.
   total.funded+=m.cash+(included.has(p.carryFrom)?0:m.carry);
   total.verified+=m.verified;
+  // The overview retains the standard rate for historical orders and proofs.
+  total.accounted+=m.verified*TRAVEL_CASH_PER_RIT;
+  for(const order of p.actuals||[]){
+   total.accounted+=order.rit*((order.ritRate??TRAVEL_CASH_PER_RIT)-TRAVEL_CASH_PER_RIT);
+  }
   return total;
- },{funded:0,verified:0});
- const accounted=verified*TRAVEL_CASH_PER_RIT,netFunds=funded-accounted;
- return {funded,verified,target:funded/TRAVEL_CASH_PER_RIT,accounted,netRit:netFunds/TRAVEL_CASH_PER_RIT,netFunds};
+ },{funded:0,verified:0,accounted:0});
+ const target=funded/TRAVEL_CASH_PER_RIT;
+ return {funded,verified,target,accounted,netRit:target-verified,netFunds:funded-accounted};
 }
 export function allocatedRit(control,id){return control.packages.reduce((n,p)=>n+p.sources.filter(s=>s.row.id===id).reduce((a,s)=>a+s.rit,0),0);}
 export function sourceConflicts(p,transactions){return p.sources.filter(s=>{const row=transactions.find(t=>t.id===s.row.id);return !row||sourceSignature(row)!==sourceSignature(s.row);});}
@@ -47,7 +74,7 @@ export function validateControl(s){
  for(const p of s.packages){
   if(!text(p.id,100)||ids.has(p.id)||!text(p.name)||![...plates,...(s.vehiclePlates||[])].includes(p.plate)||!(p.simple?typeof p.driver==='string':text(p.driver))||!(p.simple?typeof p.customer==='string':text(p.customer))||!date(p.date)||!(validPlan(p.target,p.rate)||p.simple&&p.target===null&&p.rate===null)||!(p.simple?typeof p.owner==='string':text(p.owner,100))||!Array.isArray(p.sources)||!Array.isArray(p.payments)||!Array.isArray(p.proofs)||p.sources.length>300||p.proofs.length>300||p.payments.length>100)fail('Paket rit tidak valid.');
   ids.add(p.id);
-  if(p.actuals!==undefined&&(!Array.isArray(p.actuals)||p.actuals.length>300||p.actuals.some(x=>!text(x.id,100)||!integer(x.rit,100000)||!x.rit||!date(x.date)||!text(x.description,500)||!text(x.by)||!text(x.at))))fail('Catatan rit selesai tidak valid.');
+  if(p.actuals!==undefined&&(!Array.isArray(p.actuals)||p.actuals.length>300||p.actuals.some(x=>!text(x.id,100)||!integer(x.rit,100000)||!x.rit||!date(x.date)||!text(x.description,500)||x.ritRate!==undefined&&!validRitRate(x.ritRate)||!text(x.by)||!text(x.at))))fail('Catatan rit selesai tidak valid.');
   for(const s of p.sources){const t=s.row;if(!t||!text(t.id,100)||t.plate!==p.plate||t.type!=='Pemasukan'||clientKey(t.customer)!==clientKey(p.customer)||!integer(t.rit,100000)||!integer(s.rit,t.rit)||!s.rit)fail('Sumber revenue tidak sesuai paket.');const old=usedSources.get(t.id)||{capacity:0,rit:0};old.capacity=Math.max(old.capacity,t.rit);old.rit+=s.rit;usedSources.set(t.id,old);}
   if(p.reportedRit!==undefined&&p.reportedRit!==null&&!integer(p.reportedRit,p.target??100000))fail('Jumlah rit dilaporkan tidak valid.');
   if(p.target!==null&&p.sources.reduce((n,s)=>n+s.rit,0)>p.target)fail('Rit sumber melebihi target paket.');
@@ -136,13 +163,13 @@ export function applyControlCommand(current,command,{actor,id,at,transactions,ve
   if(!p)fail('Paket tidak ditemukan.');if(p.closed)fail('Paket sudah diselesaikan dan dikunci.');
   if(c.type==='record-rit'){
    if(c.plate!==undefined&&c.plate!==p.plate)fail('Pilih uang jalan pada armada yang sama.');
-   if(!integer(c.rit,100000)||!c.rit||!date(c.date)||c.date<p.date||c.date>today()||!text(c.description,500))fail('Isi tanggal, uraian, dan jumlah rit selesai yang valid.');
-   p.actuals=[...(p.actuals||[]),{id,rit:c.rit,date:c.date,description:c.description,by:actor,at}];
+   if(!integer(c.rit,100000)||!c.rit||!date(c.date)||c.date<p.date||c.date>today())fail('Isi tanggal dan jumlah rit selesai yang valid.');
+   p.actuals=[...(p.actuals||[]),{id,rit:c.rit,date:c.date,...orderFields(c),by:actor,at}];
   }else if(c.type==='edit-rit'){
    const entry=(p.actuals||[]).find(x=>x.id===c.entryId);if(!entry)fail('Order tidak ditemukan atau sudah dihapus.');
-   if(!integer(c.rit,100000)||!c.rit||!date(c.date)||c.date<p.date||c.date>today()||!text(c.description,500))fail('Isi tanggal, uraian, dan jumlah rit order yang valid.');
-   entry.history=[...(entry.history||[]),{date:entry.date,description:entry.description,rit:entry.rit,by:entry.updatedBy||entry.by,at:entry.updatedAt||entry.at,editedBy:actor,editedAt:at}];
-   Object.assign(entry,{date:c.date,description:c.description,rit:c.rit,updatedBy:actor,updatedAt:at});
+   if(!integer(c.rit,100000)||!c.rit||!date(c.date)||c.date<p.date||c.date>today())fail('Isi tanggal dan jumlah rit order yang valid.');
+   entry.history=[...(entry.history||[]),{date:entry.date,description:entry.description,rit:entry.rit,ritRate:entry.ritRate,orderType:entry.orderType,by:entry.updatedBy||entry.by,at:entry.updatedAt||entry.at,editedBy:actor,editedAt:at}];
+   Object.assign(entry,{date:c.date,...orderFields(c,entry),rit:c.rit,updatedBy:actor,updatedAt:at});
   }else if(c.type==='void-rit'){
    const entry=(p.actuals||[]).find(x=>x.id===c.entryId);if(!entry||!text(c.note,1000))fail('Isi alasan koreksi rit.');
    p.voidedActuals=[...(p.voidedActuals||[]),{...entry,voidedBy:actor,voidedAt:at,note:c.note}];p.actuals=p.actuals.filter(x=>x.id!==c.entryId);
