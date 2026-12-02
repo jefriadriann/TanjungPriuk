@@ -110,9 +110,6 @@ async function pdfReports(sections,reportTitle) {
 export async function pdfDocument(rows,scope) {
   return pdfReports([{title:'Buku transaksi',scope,data:ledgerExportData(rows)}],'Buku transaksi');
 }
-export async function fleetPdfDocument(rows,units,period) {
-  return pdfReports(fleetReportSections(rows,units,period),'Keuangan Armada');
-}
 function printReportHtml(section) {
   const {data,title,scope,fleet} = section;
   const money = value => value===null ? 'Belum diisi' : 'Rp '+Number(value).toLocaleString('id-ID');
@@ -134,6 +131,9 @@ export function fleetPrintHtml(rows,units,period) {
 }
 function printHtml(html,title){document.querySelector('.ledger-print-report')?.remove();const el=document.createElement('section');el.className='ledger-print-report';el.innerHTML=html;document.body.append(el);const original=document.title;document.title=title+'-'+today();document.body.classList.add('ledger-printing');const clean=()=>{el.remove();document.body.classList.remove('ledger-printing');document.title=original;window.removeEventListener('afterprint',clean);};window.addEventListener('afterprint',clean);try{window.print();}catch(e){clean();throw e;}}
 export function printLedger(rows,scope){printHtml(ledgerPrintHtml(rows,scope),'JBT-Buku-Transaksi');}
-export function printFleet(rows,units,scope){printHtml(fleetPrintHtml(rows,units,scope),'JBT-Armada');}
+export function printFleet(rows,units,period) {
+  const name = units.length===1 ? displayPlate(units[0]).replaceAll(' ','-') : 'Semua-Mobil';
+  printHtml(fleetPrintHtml(rows,units,period),'JBT-Armada-'+name);
+}
 
 export {script as loadExportScript};
